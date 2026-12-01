@@ -7,9 +7,9 @@ Bundled and managed npm installations use the same dependency policy. Managed in
 | Dependency                                   | Version           | Fixed advisory                                                                                    |
 | -------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------- |
 | @graphql-tools/utils                         | 13.2.3 and 12.1.0 | [Prototype pollution in mergeDeep](https://github.com/advisories/GHSA-7mx3-vvmw-hjmv)             |
-| source-map-js                                | 1.2.4             | [Invalid indexed source-map offsets](https://github.com/advisories/GHSA-68fv-2mgg-jv7q)           |
-| minimatch in graphql-config                  | 11.0.9            | [Glob-pattern preprocessing denial of service](https://github.com/advisories/GHSA-g3hv-75wg-m249) |
-| minimatch in ESLint and @eslint/config-array | 11.0.9            | [Glob-pattern preprocessing denial of service](https://github.com/advisories/GHSA-g3hv-75wg-m249) |
+| source-map-js                                | 1.3.0             | [Invalid indexed source-map offsets](https://github.com/advisories/GHSA-68fv-2mgg-jv7q)           |
+| minimatch in graphql-config                  | 11.0.10           | [Glob-pattern preprocessing denial of service](https://github.com/advisories/GHSA-g3hv-75wg-m249) |
+| minimatch in ESLint and @eslint/config-array | 11.0.10           | [Glob-pattern preprocessing denial of service](https://github.com/advisories/GHSA-g3hv-75wg-m249) |
 
 These fixes cover the bundled server and new managed installations. Remove an older managed copy and install it again to apply them. A custom Server Path uses that server's own dependency policy.
 
@@ -19,6 +19,6 @@ The minimatch override targets graphql-config and the two development lint consu
 
 ## Audit policy
 
-Full and production-only npm audits of the bundled CLI 4.0.1 tree reported no vulnerabilities on November 25, 2026. Explicit installs of the older CLI 4.0.0-beta.1 and 4.0.0-rc.0 still report advisories through their older `glob` and `minimatch` dependencies. GitHub [withdrew the advisory for `braces` 3.0.3](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm) on October 23, 2026 after reviewing practical exploitability.
+Full and production-only npm audits of the bundled CLI 4.0.1 tree reported no vulnerabilities on December 1, 2026. Explicit installs of the older CLI 4.0.0-beta.1 and 4.0.0-rc.0 still report advisories through their older `glob` and `minimatch` dependencies. GitHub [withdrew the advisory for `braces` 3.0.3](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm) on October 23, 2026 after reviewing practical exploitability.
 
 CI runs `npm run audit:check` and rejects every reported advisory. There are no accepted advisory exceptions.
