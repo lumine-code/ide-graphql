@@ -38,9 +38,11 @@ describe("ide-graphql server resolution", () => {
   it("launches the exact bundled CLI through Electron's Node runtime", async () => {
     const launch = await resolveServer("", __dirname);
     expect(launch.command).toBe(process.execPath);
-    expect(launch.args[1]).toBe(__dirname);
-    expect(path.basename(launch.args[0])).toBe("start-server.js");
-    expect(fs.existsSync(launch.args[0])).toBe(true);
+    expect(launch.args).toEqual([
+      require.resolve("../lib/start-server"),
+      __dirname,
+      require.resolve("graphql-language-service-cli/package.json"),
+    ]);
     expect(launch.env.ELECTRON_RUN_AS_NODE).toBe("1");
     expect(require("graphql-language-service-cli/package.json").version).toBe("4.0.1");
     expect(require("graphql").version).toBe("17.1.0");
@@ -76,6 +78,64 @@ describe("ide-graphql server resolution", () => {
         version: "9.9.9",
       }),
     ).toBeRejected();
+  });
+
+  it("reports the corrupt managed manifest and retains the parse error", async () => {
+    const rootPath = fs.mkdtempSync(path.join(os.tmpdir(), "ide-graphql-manifest-"));
+    const modulePath = path.join(rootPath, "package.json");
+    try {
+      fs.writeFileSync(modulePath, "{");
+      await expectAsync(
+        resolveServer("", rootPath, { modulePath, version: "4.0.1" }),
+      ).toBeRejectedWith(
+        jasmine.objectContaining({
+          message: jasmine.stringContaining(
+            `Cannot read managed GraphQL CLI manifest ${modulePath}`,
+          ),
+          cause: jasmine.any(SyntaxError),
+        }),
+      );
+    } finally {
+      fs.rmSync(rootPath, { recursive: true, force: true });
+    }
+  });
+
+  it("cancels validation while the selected managed CLI manifest is still being read", async () => {
+    jasmine.useRealClock();
+    const modulePath = require.resolve("graphql-language-service-cli/package.json");
+    const controller = new AbortController();
+    const reason = new DOMException("GraphQL startup superseded", "AbortError");
+    const readStarted = Promise.withResolvers();
+    const releaseRead = Promise.withResolvers();
+    const readFile = fs.promises.readFile;
+    spyOn(fs.promises, "readFile").and.callFake((filename, options) => {
+      if (filename !== modulePath) return readFile(filename, options);
+      readStarted.resolve(options);
+      return releaseRead.promise;
+    });
+    const context = serverContext({
+      rootPath: __dirname,
+      managedServer: { modulePath, version: "4.0.1" },
+      signal: controller.signal,
+    });
+    const outcome = resolveServerWithContext(context, "").catch((error) => error);
+    try {
+      const options = await Promise.race([
+        readStarted.promise,
+        outcome.then((result) => {
+          throw new Error("GraphQL selection completed before reading the managed manifest", {
+            cause: result,
+          });
+        }),
+      ]);
+      expect(options?.signal).toBe(controller.signal);
+      controller.abort(reason);
+      const completed = await Promise.race([outcome, new Promise(setImmediate).then(() => null)]);
+      expect(completed).toBe(reason);
+    } finally {
+      releaseRead.resolve('{"version":"4.0.1"}');
+    }
+    expect(await outcome).toBe(reason);
   });
 });
 

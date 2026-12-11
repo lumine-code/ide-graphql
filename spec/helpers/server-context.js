@@ -13,7 +13,7 @@ const serverContext = (overrides = {}) => {
   return {
     rootPath: process.cwd(),
     ...context,
-    resolver: createServerResolver(),
+    resolver: createServerResolver({ signal: context.signal }),
     getManagedServer() {
       if (!read) {
         read = true;
