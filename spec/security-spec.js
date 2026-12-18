@@ -3,6 +3,24 @@ const os = require("os");
 const path = require("path");
 const { createRequire } = require("module");
 const { installServer, latestServerVersion } = require("../lib/server");
+const { overrides } = require("../package.json");
+
+it("declares the managed installer only when IDE can enforce its npm policy", () => {
+  const { consumeIde } = require("../lib/main");
+  const registerAdapter = jasmine.createSpy("registerAdapter");
+
+  consumeIde({ registerAdapter });
+  const bundled = registerAdapter.calls.mostRecent().args[0];
+  expect(bundled.bundledServer).toBe(true);
+  expect(bundled.installServer).toBeUndefined();
+  expect(bundled.resolveServer).toEqual(jasmine.any(Function));
+
+  consumeIde({ registerAdapter, supportsInstallServerNpmOverrides: true });
+  const managed = registerAdapter.calls.mostRecent().args[0];
+  expect(managed.installServer).toBe(installServer);
+  expect(managed.installServerNpmOverrides).toBe(overrides);
+  expect(managed.installServerNpmOverrides["graphql-config@^6"].minimatch).toBe("11.0.18");
+});
 
 describe("GraphQL managed dependency policy", () => {
   let storagePath;
@@ -11,6 +29,10 @@ describe("GraphQL managed dependency policy", () => {
 
   beforeEach(() => {
     storagePath = fs.mkdtempSync(path.join(os.tmpdir(), "ide-graphql-install-"));
+    fs.writeFileSync(
+      path.join(storagePath, "package.json"),
+      JSON.stringify({ private: true, overrides }),
+    );
     signal = new AbortController().signal;
     api = {
       signal,
@@ -23,7 +45,7 @@ describe("GraphQL managed dependency policy", () => {
           fs.readFileSync(path.join(storagePath, "package.json"), "utf8"),
         );
         expect(manifest.private).toBe(true);
-        expect(manifest.overrides).toEqual(require("../package.json").overrides);
+        expect(manifest.overrides).toEqual(overrides);
       }),
       setServerInstallationStatus: jasmine.createSpy("status"),
     };
@@ -31,7 +53,7 @@ describe("GraphQL managed dependency policy", () => {
 
   afterEach(() => fs.rmSync(storagePath, { recursive: true, force: true }));
 
-  it("seeds dependency fixes before installing the runtime and requested official CLI", async () => {
+  it("uses the staged dependency fixes to install the runtime and requested official CLI", async () => {
     const result = await installServer({ storagePath, version: "4.0.0-rc.2", api, signal });
     expect(api.npmPackageLatestVersion).not.toHaveBeenCalled();
     expect(api.npmInstallPackage.calls.allArgs()).toEqual([
