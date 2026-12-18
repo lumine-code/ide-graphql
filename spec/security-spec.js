@@ -7,6 +7,8 @@ const { overrides } = require("../package.json");
 
 it("declares the managed installer only when IDE can enforce its npm policy", () => {
   const { consumeIde } = require("../lib/main");
+  const { installServer: currentInstallServer } = require("../lib/server");
+  const { overrides: currentOverrides } = require("../package.json");
   const registerAdapter = jasmine.createSpy("registerAdapter");
 
   consumeIde({ registerAdapter });
@@ -17,8 +19,8 @@ it("declares the managed installer only when IDE can enforce its npm policy", ()
 
   consumeIde({ registerAdapter, supportsInstallServerNpmOverrides: true });
   const managed = registerAdapter.calls.mostRecent().args[0];
-  expect(managed.installServer).toBe(installServer);
-  expect(managed.installServerNpmOverrides).toBe(overrides);
+  expect(managed.installServer).toBe(currentInstallServer);
+  expect(managed.installServerNpmOverrides).toBe(currentOverrides);
   expect(managed.installServerNpmOverrides["graphql-config@^6"].minimatch).toBe("11.0.18");
 });
 
