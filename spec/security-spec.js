@@ -21,7 +21,7 @@ it("declares the managed installer only when IDE can enforce its npm policy", ()
   const managed = registerAdapter.calls.mostRecent().args[0];
   expect(managed.installServer).toBe(currentInstallServer);
   expect(managed.installServerNpmOverrides).toBe(currentOverrides);
-  expect(managed.installServerNpmOverrides["graphql-config@^6"].minimatch).toBe("11.0.18");
+  expect(managed.installServerNpmOverrides["graphql-config@^6"].minimatch).toBe("11.0.19");
 });
 
 describe("GraphQL managed dependency policy", () => {
