@@ -34,7 +34,9 @@
   ],
   "scripts": {
     "pretest": "npm ci --prefix spec/fixtures/legacy-cli --ignore-scripts --no-audit --no-fund",
-    "test": "lumine --test test/integration",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "node --test \"test/unit/**/*.test.js\"",
+    "test:integration": "lumine --test test/integration",
     "lint": "eslint . --max-warnings 0",
     "audit:check": "node script/check-audit.js",
     "format": "prettier --write .",

@@ -24,7 +24,7 @@ it("declares the managed installer only when IDE can enforce its npm policy", ()
   const bundled = registerAdapter.mock.calls.at(-1).arguments[0];
   assert.equal(bundled.bundledServer, true);
   assert.equal(bundled.installServer, undefined);
-  assert.ok(typeof bundled.resolveServer === "function");
+  assert.equal(typeof bundled.resolveServer, "function");
 
   consumeIde({ registerAdapter, supportsInstallServerNpmOverrides: true });
   const managed = registerAdapter.mock.calls.at(-1).arguments[0];
