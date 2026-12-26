@@ -1,9 +1,9 @@
-const { serverContext } = require("./helpers/server-context");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { fileURLToPath } = require("url");
 const { buildSchema, introspectionFromSchema } = require("graphql");
+const legacyCliManifest = require("./helpers/legacy-cli");
 let main = require("../lib/main");
 const {
   LiveLspClient,
@@ -43,7 +43,7 @@ function waitForQueryDiagnostic(client, rootPath, label) {
   );
 }
 
-describe("ide-graphql bundled server", () => {
+function liveServerSpecs(selectAdapter = (adapter) => adapter) {
   let adapter, client, disposable, rootPath;
   let originalTimeout;
 
@@ -64,11 +64,11 @@ describe("ide-graphql bundled server", () => {
     fs.cpSync(path.join(__dirname, "fixtures", "drive"), rootPath, {
       recursive: true,
     });
-    client = new LiveLspClient(adapter, rootPath);
+    client = new LiveLspClient(selectAdapter(adapter), rootPath);
   });
 
   afterEach(async () => {
-    await client.stop();
+    await client?.stop();
     disposable.dispose();
     await fs.promises.rm(rootPath, {
       recursive: true,
@@ -77,32 +77,6 @@ describe("ide-graphql bundled server", () => {
       retryDelay: 100,
     });
     await lumine.packages.deactivatePackage("ide-graphql");
-  });
-
-  it("starts the selected managed CLI 4 generation through the public server API", async () => {
-    const directory = process.env.LUMINE_TEST_GRAPHQL_MANAGED_PATH || path.resolve(__dirname, "..");
-    const managedServer = {
-      directory,
-      modulePath: path.join(
-        directory,
-        "node_modules",
-        "graphql-language-service-cli",
-        "package.json",
-      ),
-      version: "4.0.1",
-    };
-    const managedAdapter = {
-      ...adapter,
-      resolveServer: (context) =>
-        adapter.resolveServer({ ...context, getManagedServer: () => managedServer }),
-    };
-    client = new LiveLspClient(managedAdapter, rootPath);
-    const { capabilities } = await client.start();
-    expect(capabilities.completionProvider).toBeDefined();
-    const launch = await managedAdapter.resolveServer(serverContext({ rootPath }));
-    expect(launch.args).toContain(managedServer.modulePath);
-    expect(launch.version).toBe("4.0.1");
-    await waitForQueryDiagnostic(client, rootPath, "managed schema validation");
   });
 
   it("advertises every protocol feature and requests both settings sections", async () => {
@@ -331,5 +305,28 @@ describe("ide-graphql bundled server", () => {
       .map(({ section }) => section);
     expect(latest).toEqual(jasmine.arrayContaining(["graphql-config", "vscode-graphql"]));
     expect(adapter.getSettings()["vscode-graphql"].debug).toBe(true);
+  });
+}
+
+describe("ide-graphql bundled server", () => liveServerSpecs());
+
+describe("ide-graphql managed CLI 4", () => {
+  liveServerSpecs((adapter) => {
+    const modulePath = legacyCliManifest();
+    const { version } = JSON.parse(fs.readFileSync(modulePath, "utf8"));
+    expect(version).toBe("4.0.1");
+    const managedServer = { modulePath, version };
+    return {
+      ...adapter,
+      async resolveServer(context) {
+        const launch = await adapter.resolveServer({
+          ...context,
+          getManagedServer: () => managedServer,
+        });
+        expect(launch.args).toContain(modulePath);
+        expect(launch.version).toBe("4.0.1");
+        return launch;
+      },
+    };
   });
 });

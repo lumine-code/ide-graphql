@@ -1,4 +1,5 @@
 const { serverContext } = require("./helpers/server-context");
+const legacyCliManifest = require("./helpers/legacy-cli");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -44,20 +45,13 @@ describe("ide-graphql server resolution", () => {
       require.resolve("graphql-language-service-cli/package.json"),
     ]);
     expect(launch.env.ELECTRON_RUN_AS_NODE).toBe("1");
-    expect(require("graphql-language-service-cli/package.json").version).toBe("4.0.1");
+    expect(require("graphql-language-service-cli/package.json").version).toBe("5.0.0");
     expect(require("graphql").version).toBe("17.1.0");
   });
 
-  it("starts the exact managed generation through the public server API", async () => {
-    const directory = path.resolve(__dirname, "..");
+  it("selects the exact older managed generation through the public server API", async () => {
     const managed = {
-      directory,
-      modulePath: path.join(
-        directory,
-        "node_modules",
-        "graphql-language-service-cli",
-        "package.json",
-      ),
+      modulePath: legacyCliManifest(),
       version: "4.0.1",
     };
     const launch = await resolveServer("", __dirname, managed);
@@ -102,7 +96,7 @@ describe("ide-graphql server resolution", () => {
 
   it("cancels validation while the selected managed CLI manifest is still being read", async () => {
     jasmine.useRealClock();
-    const modulePath = require.resolve("graphql-language-service-cli/package.json");
+    const modulePath = legacyCliManifest();
     const controller = new AbortController();
     const reason = new DOMException("GraphQL startup superseded", "AbortError");
     const readStarted = Promise.withResolvers();
@@ -334,7 +328,7 @@ describe("ide-graphql package assets", () => {
   it("pins both runtime dependencies exactly", () => {
     expect(pkg.dependencies).toEqual({
       graphql: "17.1.0",
-      "graphql-language-service-cli": "4.0.1",
+      "graphql-language-service-cli": "5.0.0",
     });
     for (const version of Object.values(pkg.dependencies))
       expect(version).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);

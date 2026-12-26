@@ -3,7 +3,13 @@ const os = require("os");
 const path = require("path");
 const { createRequire } = require("module");
 const { installServer, latestServerVersion } = require("../lib/server");
-const { overrides } = require("../package.json");
+const { dependencies, overrides } = require("../package.json");
+
+it("keeps the legacy CLI fixture on the adapter's managed dependency policy", () => {
+  const fixture = require("./fixtures/legacy-cli/package.json");
+  expect(fixture.dependencies.graphql).toBe(dependencies.graphql);
+  expect(fixture.overrides).toEqual(overrides);
+});
 
 it("declares the managed installer only when IDE can enforce its npm policy", () => {
   const { consumeIde } = require("../lib/main");
@@ -123,6 +129,12 @@ describe("GraphQL patched runtime dependencies", () => {
     cliRequire.resolve("graphql-language-service-server/package.json"),
   );
   const configRequire = createRequire(serverRequire.resolve("graphql-config"));
+
+  it("resolves the patched matcher from the bundled configuration loader", () => {
+    expect(configRequire("minimatch/package.json").version).toBe(
+      overrides["graphql-config@^6"].minimatch,
+    );
+  });
 
   it("uses GraphQL Tools 13 or newer in configuration and both server loaders", () => {
     for (const name of [

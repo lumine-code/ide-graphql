@@ -25,12 +25,14 @@
     "docs",
     "lib",
     "script",
-    "spec"
+    "spec",
+    "!spec/fixtures/legacy-cli/node_modules"
   ],
   "specPackages": [
     "ide"
   ],
   "scripts": {
+    "pretest": "npm ci --prefix spec/fixtures/legacy-cli --ignore-scripts --no-audit --no-fund",
     "test": "lumine --test spec",
     "lint": "eslint . --max-warnings 0",
     "audit:check": "node script/check-audit.js",
@@ -53,7 +55,7 @@
   },
   "dependencies": {
     "graphql": "17.1.0",
-    "graphql-language-service-cli": "4.0.1"
+    "graphql-language-service-cli": "5.0.0"
   },
   "overrides": {
     "@graphql-tools/utils@<12.0.3": "12.1.0",
