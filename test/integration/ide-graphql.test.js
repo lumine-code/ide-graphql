@@ -1,10 +1,14 @@
-const { serverContext } = require("./helpers/server-context");
-const legacyCliManifest = require("./helpers/legacy-cli");
+const { describe, it, beforeEach, afterEach, mock } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
+const specDirectory = require("node:path").resolve(__dirname, "../../spec");
+const { serverContext } = require("../../spec/helpers/server-context");
+const legacyCliManifest = require("../../spec/helpers/legacy-cli");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-let main = require("../lib/main");
-const { resolveServer: resolveServerWithContext } = require("../lib/server");
+let main = require("../../lib/main");
+const { resolveServer: resolveServerWithContext } = require("../../lib/server");
 const resolveServer = (configuredPath, rootPath, managedServer = null) =>
   resolveServerWithContext(serverContext({ rootPath, managedServer }), configuredPath);
 
@@ -27,26 +31,32 @@ const registerAdapter = (overrides = {}) => {
 
 describe("ide-graphql server resolution", () => {
   it("passes the project root and stream transport to a custom executable", async () => {
-    const launch = await resolveServer(process.execPath, __dirname);
-    expect(launch).toEqual(
-      jasmine.objectContaining({
-        command: process.execPath,
-        args: ["server", "--method", "stream", "--configDir", __dirname],
-      }),
+    const launch = await resolveServer(process.execPath, specDirectory);
+    assert.ok(
+      ((actual) =>
+        actual != null &&
+        isDeepStrictEqual(actual.command, process.execPath) &&
+        isDeepStrictEqual(actual.args, [
+          "server",
+          "--method",
+          "stream",
+          "--configDir",
+          specDirectory,
+        ]))(launch),
     );
   });
 
   it("launches the exact bundled CLI through Electron's Node runtime", async () => {
-    const launch = await resolveServer("", __dirname);
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.args).toEqual([
-      require.resolve("../lib/start-server"),
-      __dirname,
+    const launch = await resolveServer("", specDirectory);
+    assert.equal(launch.command, process.execPath);
+    assert.deepEqual(launch.args, [
+      require.resolve("../../lib/start-server"),
+      specDirectory,
       require.resolve("graphql-language-service-cli/package.json"),
     ]);
-    expect(launch.env.ELECTRON_RUN_AS_NODE).toBe("1");
-    expect(require("graphql-language-service-cli/package.json").version).toBe("5.0.0");
-    expect(require("graphql").version).toBe("17.1.0");
+    assert.equal(launch.env.ELECTRON_RUN_AS_NODE, "1");
+    assert.equal(require("graphql-language-service-cli/package.json").version, "5.0.0");
+    assert.equal(require("graphql").version, "17.1.0");
   });
 
   it("selects the exact older managed generation through the public server API", async () => {
@@ -54,24 +64,24 @@ describe("ide-graphql server resolution", () => {
       modulePath: legacyCliManifest(),
       version: "4.0.1",
     };
-    const launch = await resolveServer("", __dirname, managed);
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.args).toEqual([
-      require.resolve("../lib/start-server"),
-      __dirname,
+    const launch = await resolveServer("", specDirectory, managed);
+    assert.equal(launch.command, process.execPath);
+    assert.deepEqual(launch.args, [
+      require.resolve("../../lib/start-server"),
+      specDirectory,
       managed.modulePath,
     ]);
-    expect(launch.version).toBe("4.0.1");
+    assert.equal(launch.version, "4.0.1");
   });
 
   it("refuses a missing managed CLI instead of running the bundled copy", async () => {
-    await expectAsync(
-      resolveServer("", __dirname, {
-        directory: path.join(__dirname, "missing-managed"),
-        modulePath: path.join(__dirname, "missing-managed", "package.json"),
+    await assert.rejects(
+      resolveServer("", specDirectory, {
+        directory: path.join(specDirectory, "missing-managed"),
+        modulePath: path.join(specDirectory, "missing-managed", "package.json"),
         version: "9.9.9",
       }),
-    ).toBeRejected();
+    );
   });
 
   it("reports the corrupt managed manifest and retains the parse error", async () => {
@@ -79,36 +89,33 @@ describe("ide-graphql server resolution", () => {
     const modulePath = path.join(rootPath, "package.json");
     try {
       fs.writeFileSync(modulePath, "{");
-      await expectAsync(
+      await assert.rejects(
         resolveServer("", rootPath, { modulePath, version: "4.0.1" }),
-      ).toBeRejectedWith(
-        jasmine.objectContaining({
-          message: jasmine.stringContaining(
-            `Cannot read managed GraphQL CLI manifest ${modulePath}`,
-          ),
-          cause: jasmine.any(SyntaxError),
-        }),
+        (error) =>
+          error != null &&
+          typeof error.message === "string" &&
+          error.message.includes(`Cannot read managed GraphQL CLI manifest ${modulePath}`) &&
+          error.cause instanceof SyntaxError,
       );
     } finally {
       fs.rmSync(rootPath, { recursive: true, force: true });
     }
   });
 
-  it("cancels validation while the selected managed CLI manifest is still being read", async () => {
-    jasmine.useRealClock();
+  it("cancels validation while the selected managed CLI manifest is still being read", async (t) => {
     const modulePath = legacyCliManifest();
     const controller = new AbortController();
     const reason = new DOMException("GraphQL startup superseded", "AbortError");
     const readStarted = Promise.withResolvers();
     const releaseRead = Promise.withResolvers();
     const readFile = fs.promises.readFile;
-    spyOn(fs.promises, "readFile").and.callFake((filename, options) => {
+    t.mock.method(fs.promises, "readFile", (filename, options) => {
       if (filename !== modulePath) return readFile(filename, options);
       readStarted.resolve(options);
       return releaseRead.promise;
     });
     const context = serverContext({
-      rootPath: __dirname,
+      rootPath: specDirectory,
       managedServer: { modulePath, version: "4.0.1" },
       signal: controller.signal,
     });
@@ -122,14 +129,14 @@ describe("ide-graphql server resolution", () => {
           });
         }),
       ]);
-      expect(options?.signal).toBe(controller.signal);
+      assert.equal(options?.signal, controller.signal);
       controller.abort(reason);
       const completed = await Promise.race([outcome, new Promise(setImmediate).then(() => null)]);
-      expect(completed).toBe(reason);
+      assert.equal(completed, reason);
     } finally {
       releaseRead.resolve('{"version":"4.0.1"}');
     }
-    expect(await outcome).toBe(reason);
+    assert.equal(await outcome, reason);
   });
 });
 
@@ -148,9 +155,9 @@ describe("ide-graphql adapter", () => {
   });
 
   it("registers every file type parsed by the GraphQL service", async () => {
-    expect(adapter.id).toBe("ide-graphql");
-    expect(adapter.displayName).toBe("GraphQL Language Server");
-    expect(adapter.grammarScopes).toEqual([
+    assert.equal(adapter.id, "ide-graphql");
+    assert.equal(adapter.displayName, "GraphQL Language Server");
+    assert.deepEqual(adapter.grammarScopes, [
       "source.graphql",
       "source.js",
       "source.js.jsx",
@@ -158,14 +165,14 @@ describe("ide-graphql adapter", () => {
       "source.tsx",
       "text.html.vue",
     ]);
-    expect(adapter.sessionScope).toBe("project-root");
-    expect(adapter.documentSymbolScopes).toEqual(["source.graphql"]);
-    expect(adapter.settingsKeyPaths).toEqual(["ide-graphql"]);
-    expect(adapter.restartKeyPaths).toEqual(["ide-graphql.serverPath"]);
-    const launch = await adapter.resolveServer(serverContext({ rootPath: __dirname }));
-    expect(launch.cwd).toBe(__dirname);
-    expect(launch.transport).toBe("stdio");
-    expect(launch.args).toContain(__dirname);
+    assert.equal(adapter.sessionScope, "project-root");
+    assert.deepEqual(adapter.documentSymbolScopes, ["source.graphql"]);
+    assert.deepEqual(adapter.settingsKeyPaths, ["ide-graphql"]);
+    assert.deepEqual(adapter.restartKeyPaths, ["ide-graphql.serverPath"]);
+    const launch = await adapter.resolveServer(serverContext({ rootPath: specDirectory }));
+    assert.equal(launch.cwd, specDirectory);
+    assert.equal(launch.transport, "stdio");
+    assert.ok(launch.args.includes(specDirectory));
   });
 
   it("starts from embedded sources only when a project config is discoverable", async () => {
@@ -176,26 +183,26 @@ describe("ide-graphql adapter", () => {
     const shouldStart = (editor = host) => adapter.shouldStartForEditor(editor, { rootPath });
     try {
       await fs.promises.mkdir(rootPath);
-      expect(await shouldStart()).toBeFalse();
-      expect(await shouldStart(graphql)).toBeTrue();
+      assert.equal(await shouldStart(), false);
+      assert.equal(await shouldStart(graphql), true);
       const manifest = path.join(directory, "package.json");
       await fs.promises.writeFile(manifest, '{"name":"fixture"}');
-      expect(await shouldStart()).toBeFalse();
+      assert.equal(await shouldStart(), false);
       await fs.promises.writeFile(manifest, '{"graphql":{"schema":"schema.graphql"}}');
-      expect(await shouldStart()).toBeTrue();
+      assert.equal(await shouldStart(), true);
       await fs.promises.unlink(manifest);
       await fs.promises.writeFile(path.join(rootPath, ".graphqlconfig.json"), "{}");
-      expect(await shouldStart()).toBeTrue();
+      assert.equal(await shouldStart(), true);
       lumine.config.set("ide-graphql.config.legacy", false);
-      expect(await shouldStart()).toBeFalse();
+      assert.equal(await shouldStart(), false);
       await fs.promises.writeFile(path.join(rootPath, "graphql.config.ts"), "throw new Error()");
-      expect(await shouldStart()).toBeTrue();
+      assert.equal(await shouldStart(), true);
       await fs.promises.unlink(path.join(rootPath, "graphql.config.ts"));
       await fs.promises.writeFile(
         path.join(rootPath, "package.json"),
         '{"cosmiconfig":{"searchPlaces":["custom.yml"]}}',
       );
-      expect(await shouldStart()).toBeTrue();
+      assert.equal(await shouldStart(), true);
     } finally {
       lumine.config.unset("ide-graphql.config.legacy");
       await fs.promises.rm(directory, { recursive: true, force: true });
@@ -212,7 +219,7 @@ describe("ide-graphql adapter", () => {
     ]) {
       lumine.config.set(`ide-graphql.${key}`, value);
       try {
-        expect(await adapter.shouldStartForEditor(host, { rootPath })).toBeTrue();
+        assert.equal(await adapter.shouldStartForEditor(host, { rootPath }), true);
       } finally {
         lumine.config.unset(`ide-graphql.${key}`);
       }
@@ -223,9 +230,9 @@ describe("ide-graphql adapter", () => {
     lumine.config.set("ide-graphql.config.filePath", "graphql.config.json");
     lumine.config.set("ide-graphql.languageService.debug", true);
     const all = adapter.getSettings();
-    expect(all["graphql-config"].load.filepath).toBe("graphql.config.json");
-    expect(all["vscode-graphql"].debug).toBe(true);
-    expect(adapter.getWorkspaceConfiguration).toBeUndefined();
+    assert.equal(all["graphql-config"].load.filepath, "graphql.config.json");
+    assert.equal(all["vscode-graphql"].debug, true);
+    assert.equal(adapter.getWorkspaceConfiguration, undefined);
   });
 
   it("refuses the server's unsafe multi-root adoption claim", () => {
@@ -233,8 +240,8 @@ describe("ide-graphql adapter", () => {
       hoverProvider: true,
       workspace: { workspaceFolders: { supported: true, changeNotifications: true } },
     });
-    expect(transformed.hoverProvider).toBe(true);
-    expect(transformed.workspace.workspaceFolders).toEqual({
+    assert.equal(transformed.hoverProvider, true);
+    assert.deepEqual(transformed.workspace.workspaceFolders, {
       supported: false,
       changeNotifications: false,
     });
@@ -246,7 +253,7 @@ describe("ide-graphql adapter", () => {
     lumine.config.set("ide-graphql.config.legacy", false);
     lumine.config.set("ide-graphql.config.dotEnvPath", ".env.local");
     const config = adapter.getSettings()["graphql-config"];
-    expect(config).toEqual({
+    assert.deepEqual(config, {
       load: {
         rootDir: "",
         filepath: "config/project.json",
@@ -257,24 +264,24 @@ describe("ide-graphql adapter", () => {
     });
     lumine.config.set("ide-graphql.config.filePath", "");
     lumine.config.set("ide-graphql.config.dotEnvPath", "");
-    expect(config.load.filepath).toBe("config/project.json");
-    expect(adapter.getSettings()["graphql-config"].load.filepath).toBeUndefined();
-    expect(adapter.getSettings()["graphql-config"].dotEnvPath).toBeUndefined();
+    assert.equal(config.load.filepath, "config/project.json");
+    assert.equal(adapter.getSettings()["graphql-config"].load.filepath, undefined);
+    assert.equal(adapter.getSettings()["graphql-config"].dotEnvPath, undefined);
   });
 
   it("maps all three schema lookup cache modes", () => {
     const read = () => adapter.getSettings()["vscode-graphql"].cacheSchemaFileForLookup;
-    expect(read()).toBeUndefined();
+    assert.equal(read(), undefined);
     lumine.config.set("ide-graphql.languageService.cacheSchemaFileForLookup", "enabled");
-    expect(read()).toBe(true);
+    assert.equal(read(), true);
     lumine.config.set("ide-graphql.languageService.cacheSchemaFileForLookup", "disabled");
-    expect(read()).toBe(false);
+    assert.equal(read(), false);
   });
 
   it("maps cache lifetime and debug logging", () => {
     lumine.config.set("ide-graphql.languageService.schemaCacheTTL", 250);
     lumine.config.set("ide-graphql.languageService.debug", true);
-    expect(adapter.getSettings()["vscode-graphql"]).toEqual({
+    assert.deepEqual(adapter.getSettings()["vscode-graphql"], {
       cacheSchemaFileForLookup: undefined,
       schemaCacheTTL: 250,
       debug: true,
@@ -283,7 +290,7 @@ describe("ide-graphql adapter", () => {
 });
 
 describe("ide-graphql feature contracts", () => {
-  const definitions = require("../package.json").configSchema.features.properties;
+  const definitions = require("../../package.json").configSchema.features.properties;
 
   beforeEach(async () => {
     await lumine.packages.activatePackage("ide-graphql");
@@ -296,42 +303,42 @@ describe("ide-graphql feature contracts", () => {
 
   for (const feature of FEATURES) {
     it(`exposes ${feature} as an independent enabled-by-default switch`, () => {
-      expect(definitions[feature].type).toBe("boolean");
-      expect(definitions[feature].default).toBe(true);
+      assert.equal(definitions[feature].type, "boolean");
+      assert.equal(definitions[feature].default, true);
       const keyPath = `ide-graphql.features.${feature}`;
-      expect(lumine.config.get(keyPath)).toBe(true);
+      assert.equal(lumine.config.get(keyPath), true);
       lumine.config.set(keyPath, false);
-      expect(lumine.config.get(keyPath)).toBe(false);
+      assert.equal(lumine.config.get(keyPath), false);
     });
   }
 });
 
 describe("ide-graphql package assets", () => {
-  const root = path.join(__dirname, "..");
+  const root = path.join(specDirectory, "..");
   const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "utf8");
-  const pkg = require("../package.json");
+  const pkg = require("../../package.json");
   const readme = read("README.md");
 
   it("uses one canonical short description", () => {
-    expect(readme.split(/\r?\n/).slice(0, 3)).toEqual(["# ide-graphql", "", pkg.description]);
-    expect(pkg.description).toBe("GraphQL language-server adapter.");
-    expect(pkg.description.length).toBeLessThan(80);
+    assert.deepEqual(readme.split(/\r?\n/).slice(0, 3), ["# ide-graphql", "", pkg.description]);
+    assert.equal(pkg.description, "GraphQL language-server adapter.");
+    assert.ok(pkg.description.length < 80);
   });
 
   it("publishes under lumine-code with an MIT license", () => {
-    expect(pkg.author).toBe("lumine-code");
-    expect(pkg.repository).toBe("https://github.com/lumine-code/ide-graphql");
-    expect(pkg.bugs.url).toBe("https://github.com/lumine-code/ide-graphql/issues");
-    expect(read("LICENSE")).toContain("Copyright (c) 2026 lumine-code");
+    assert.equal(pkg.author, "lumine-code");
+    assert.equal(pkg.repository, "https://github.com/lumine-code/ide-graphql");
+    assert.equal(pkg.bugs.url, "https://github.com/lumine-code/ide-graphql/issues");
+    assert.ok(read("LICENSE").includes("Copyright (c) 2026 lumine-code"));
   });
 
   it("pins both runtime dependencies exactly", () => {
-    expect(pkg.dependencies).toEqual({
+    assert.deepEqual(pkg.dependencies, {
       graphql: "17.1.0",
       "graphql-language-service-cli": "5.0.0",
     });
     for (const version of Object.values(pkg.dependencies))
-      expect(version).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+      assert.match(version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
   });
 
   it("declares every setting read by the adapter", () => {
@@ -346,43 +353,46 @@ describe("ide-graphql package assets", () => {
       (match) => match[1],
     );
     for (const keyPath of new Set(used))
-      expect(`${keyPath}: ${Boolean(lookup(keyPath))}`).toBe(`${keyPath}: true`);
+      assert.equal(`${keyPath}: ${Boolean(lookup(keyPath))}`, `${keyPath}: true`);
   });
 
   it("has no legacy editor imports or branding", () => {
     for (const file of ["README.md", "package.json", "lib/main.js"])
-      expect(read(file)).not.toMatch(/require\(["']atom["']\)|\bPulsar\b|atom-ide/);
+      assert.doesNotMatch(read(file), /require\(["']atom["']\)|\bPulsar\b|atom-ide/);
   });
 });
 
 describe("ide-graphql shared server resolution", () => {
   it("uses the configured server without reading an invalid managed installation", async () => {
-    const getManagedServer = jasmine
-      .createSpy("getManagedServer")
-      .and.throwError("The managed installation is corrupt.");
-    const context = serverContext({ rootPath: __dirname, getManagedServer });
-    const { resolveServer: resolveWithContext } = require("../lib/server");
+    const getManagedServer = mock.fn(() => {
+      throw new Error("The managed installation is corrupt.");
+    });
+    const context = serverContext({ rootPath: specDirectory, getManagedServer });
+    const { resolveServer: resolveWithContext } = require("../../lib/server");
     const launch = await resolveWithContext(context, process.execPath);
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.version).toBeUndefined();
-    expect(getManagedServer).not.toHaveBeenCalled();
+    assert.equal(launch.command, process.execPath);
+    assert.equal(launch.version, undefined);
+    assert.equal(getManagedServer.mock.callCount(), 0);
   });
 
   it("reports an invalid managed installation before considering the bundled server", async () => {
-    const getManagedServer = jasmine
-      .createSpy("getManagedServer")
-      .and.throwError("The managed installation is corrupt.");
-    const context = serverContext({ rootPath: __dirname, getManagedServer });
-    const { resolveServer: resolveWithContext } = require("../lib/server");
-    await expectAsync(resolveWithContext(context, "")).toBeRejectedWithError(
-      "The managed installation is corrupt.",
+    const getManagedServer = mock.fn(() => {
+      throw new Error("The managed installation is corrupt.");
+    });
+    const context = serverContext({ rootPath: specDirectory, getManagedServer });
+    const { resolveServer: resolveWithContext } = require("../../lib/server");
+    await assert.rejects(resolveWithContext(context, ""), {
+      message: "The managed installation is corrupt.",
+    });
+    assert.deepEqual(
+      getManagedServer.mock.calls.map((call) => call.arguments),
+      [[]],
     );
-    expect(getManagedServer).toHaveBeenCalledOnceWith();
   });
 
   it("preserves an unavailable selection as null", async () => {
-    const { resolveServer: resolveWithContext } = require("../lib/server");
-    const resolver = { select: jasmine.createSpy("select").and.resolveTo(null) };
-    expect(await resolveWithContext({ rootPath: __dirname, resolver }, "")).toBeNull();
+    const { resolveServer: resolveWithContext } = require("../../lib/server");
+    const resolver = { select: mock.fn(async () => null) };
+    assert.equal(await resolveWithContext({ rootPath: specDirectory, resolver }, ""), null);
   });
 });

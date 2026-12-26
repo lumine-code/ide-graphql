@@ -26,6 +26,7 @@
     "lib",
     "script",
     "spec",
+    "test/integration",
     "!spec/fixtures/legacy-cli/node_modules"
   ],
   "specPackages": [
@@ -33,7 +34,7 @@
   ],
   "scripts": {
     "pretest": "npm ci --prefix spec/fixtures/legacy-cli --ignore-scripts --no-audit --no-fund",
-    "test": "lumine --test spec",
+    "test": "lumine --test test/integration",
     "lint": "eslint . --max-warnings 0",
     "audit:check": "node script/check-audit.js",
     "format": "prettier --write .",
